@@ -68,9 +68,10 @@ export default function App() {
   const [deletingIds, setDeletingIds] = useState([]);
   const [errorBanner, setErrorBanner] = useState('');
 
-  // Auth state (Supabase Google OAuth)
+  // Auth state (Supabase Google OAuth) & unique user votes
   const [authUser, setAuthUser] = useState(null);
   const [isAuthLoading, setIsAuthLoading] = useState(false);
+  const [userVotedIds, setUserVotedIds] = useState([]);
 
   // View mode: 'feed' (Vista Foro) | 'map' (Mapa Interactivo)
   const [viewMode, setViewMode] = useState('feed');
@@ -80,11 +81,11 @@ export default function App() {
     postsRepository.getUserState()
   );
 
-  // Filters & search
+  // Filters & search (default sort: popularity / most confirmed)
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedRegion, setSelectedRegion] = useState('ALL');
-  const [sortBy, setSortBy] = useState('recent');
+  const [sortBy, setSortBy] = useState('upvotes');
   const [onlyUnfound, setOnlyUnfound] = useState(false);
   const [onlyReported, setOnlyReported] = useState(false);
 
@@ -136,6 +137,21 @@ export default function App() {
       subscription?.unsubscribe();
     };
   }, []);
+
+  // Load unique votes for the authenticated user from Supabase `post_votes`
+  useEffect(() => {
+    let active = true;
+    if (!authUser?.id) {
+      setUserVotedIds([]);
+      return;
+    }
+    postsRepository.fetchUserVotes(authUser.id).then((ids) => {
+      if (active) setUserVotedIds(ids);
+    });
+    return () => {
+      active = false;
+    };
+  }, [authUser?.id]);
 
   const loadPosts = useCallback(async () => {
     setIsLoadingPosts(true);
@@ -203,20 +219,35 @@ export default function App() {
   };
 
   const handleToggleUpvote = async (postId) => {
+    if (!authUser?.id) {
+      showToast('Inicia sesión con Google para confirmar hallazgos.');
+      return;
+    }
     if (upvotingIds.includes(postId)) return;
     const target = posts.find((p) => p.id === postId);
     if (!target) return;
 
+    const alreadyUpvoted = userVotedIds.includes(postId);
     setUpvotingIds((prev) => [...prev, postId]);
     setErrorBanner('');
 
     try {
-      const { upvotes, userState: nextUserState } =
-        await postsRepository.toggleUpvote(postId, target.upvotes);
+      const { upvotes, voted } = await postsRepository.toggleUpvote(
+        postId,
+        target.upvotes,
+        authUser.id,
+        alreadyUpvoted
+      );
       setPosts((prev) =>
         prev.map((p) => (p.id === postId ? { ...p, upvotes } : p))
       );
-      setUserState(nextUserState);
+      setUserVotedIds((prev) =>
+        voted
+          ? prev.includes(postId)
+            ? prev
+            : [...prev, postId]
+          : prev.filter((id) => id !== postId)
+      );
     } catch (err) {
       setErrorBanner(
         err?.message || 'No se pudo actualizar el voto en Supabase.'
@@ -642,7 +673,7 @@ export default function App() {
                 <PostCard
                   key={post.id}
                   post={post}
-                  isUpvoted={userState.upvotedIds.includes(post.id)}
+                  isUpvoted={userVotedIds.includes(post.id)}
                   isUpvoting={upvotingIds.includes(post.id)}
                   isFound={userState.foundIds.includes(post.id)}
                   isAdmin={isAdmin}
@@ -677,7 +708,7 @@ export default function App() {
           post={activePost}
           authUser={authUser}
           isAdmin={isAdmin}
-          isUpvoted={userState.upvotedIds.includes(activePost.id)}
+          isUpvoted={userVotedIds.includes(activePost.id)}
           isUpvoting={upvotingIds.includes(activePost.id)}
           isFound={userState.foundIds.includes(activePost.id)}
           isReported={(userState.reportedIds || []).includes(activePost.id)}
@@ -685,6 +716,7 @@ export default function App() {
           isDeleting={deletingIds.includes(activePost.id)}
           isSpoilerBlurred={isPostSpoilerBlurred(activePost)}
           defaultAuthorName={userState.authorName}
+          onSignInWithGoogle={handleSignInWithGoogle}
           onRevealSpoiler={handleRevealSpoiler}
           onToggleUpvote={handleToggleUpvote}
           onToggleFound={handleToggleFound}
@@ -701,6 +733,7 @@ export default function App() {
         <CreatePostModal
           defaultAuthorName={userState.authorName}
           authUser={authUser}
+          onSignInWithGoogle={handleSignInWithGoogle}
           onCreatePost={handleCreatePost}
           onClose={() => setIsCreateOpen(false)}
         />

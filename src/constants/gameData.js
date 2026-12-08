@@ -51,12 +51,12 @@ export const CATEGORIES = [
 ];
 
 export const REGIONS = [
-  { id: 'Vice City', label: 'Vice City', zoneCode: 'VC-01', vibe: 'Metrópoli Neón', mapPos: { x: 78, y: 54 } },
-  { id: 'Leonida Keys', label: 'Leonida Keys', zoneCode: 'LK-02', vibe: 'Archipiélago Tropical', mapPos: { x: 63, y: 84 } },
-  { id: 'Grassrivers', label: 'Grassrivers', zoneCode: 'GR-03', vibe: 'Pantanos Indómitos', mapPos: { x: 49, y: 59 } },
-  { id: 'Port Gellhorn', label: 'Port Gellhorn', zoneCode: 'PG-04', vibe: 'Costa Industrial', mapPos: { x: 24, y: 46 } },
-  { id: 'Ambrosia', label: 'Ambrosia', zoneCode: 'AM-05', vibe: 'Corazón Fabril', mapPos: { x: 56, y: 31 } },
-  { id: 'Mount Kalaga', label: 'Mount Kalaga', zoneCode: 'MK-06', vibe: 'Bosques y Cumbres', mapPos: { x: 34, y: 15 } },
+  { id: 'Vice City', label: 'Vice City', zoneCode: 'VC-01', vibe: 'Metrópoli Neón', mapPos: { x: 75, y: 52 } },
+  { id: 'Leonida Keys', label: 'Leonida Keys', zoneCode: 'LK-02', vibe: 'Archipiélago Tropical', mapPos: { x: 56, y: 85 } },
+  { id: 'Grassrivers', label: 'Grassrivers', zoneCode: 'GR-03', vibe: 'Pantanos Indómitos', mapPos: { x: 44, y: 68 } },
+  { id: 'Port Gellhorn', label: 'Port Gellhorn', zoneCode: 'PG-04', vibe: 'Costa Industrial', mapPos: { x: 28, y: 35 } },
+  { id: 'Ambrosia', label: 'Ambrosia', zoneCode: 'AM-05', vibe: 'Corazón Fabril', mapPos: { x: 55, y: 35 } },
+  { id: 'Mount Kalaga', label: 'Mount Kalaga', zoneCode: 'MK-06', vibe: 'Bosques y Cumbres', mapPos: { x: 49, y: 19 } },
 ];
 
 export const DIFFICULTIES = [

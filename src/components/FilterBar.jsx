@@ -90,8 +90,8 @@ export default function FilterBar({
             aria-label="Ordenar publicaciones"
             className="w-full cursor-pointer appearance-none rounded-xl border border-white/10 bg-[#0b0a14]/85 py-2.5 pr-7 pl-9 text-sm font-medium text-slate-100 transition-colors focus:border-[#ff2a85]/60 focus:ring-2 focus:ring-[#ff2a85]/20 focus:outline-none"
           >
-            <option value="recent">Más recientes</option>
             <option value="upvotes">Más confirmados</option>
+            <option value="recent">Más recientes</option>
             <option value="comments">Más comentados</option>
           </select>
         </div>

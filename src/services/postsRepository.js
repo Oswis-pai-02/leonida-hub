@@ -50,6 +50,7 @@ function normalizePost(row) {
     userId: row.user_id || null,
     difficulty: row.difficulty || 'Medio',
     author: row.author || 'Explorador_VC',
+    authorAvatar: row.author_avatar || '',
     createdAt: row.created_at || new Date().toISOString(),
     isSpoiler: Boolean(row.is_spoiler),
     upvotes: Number(row.upvotes ?? 0),
@@ -67,12 +68,13 @@ function normalizeComment(row) {
     postId: row.post_id,
     userId: row.user_id || null,
     author: row.author || 'Jugador_Leonida',
+    authorAvatar: row.author_avatar || '',
     text: row.content ?? row.text ?? '',
     createdAt: row.created_at || new Date().toISOString(),
   };
 }
 
-function buildPostInsertPayload(data) {
+function buildPostInsertPayload(data, includeAvatar = true) {
   const payload = {
     title: data.title.trim(),
     category: data.category,
@@ -92,6 +94,10 @@ function buildPostInsertPayload(data) {
 
   if (data.userId) {
     payload.user_id = data.userId;
+  }
+
+  if (includeAvatar && data.authorAvatar) {
+    payload.author_avatar = data.authorAvatar;
   }
 
   return payload;
@@ -147,12 +153,14 @@ export const postsRepository = {
     let { data, error } = await supabase
       .from('posts')
       .select('*, comments(count)')
+      .order('upvotes', { ascending: false })
       .order('created_at', { ascending: false });
 
     if (error && (error.code === 'PGRST200' || error.message?.includes('relationship'))) {
       const fallback = await supabase
         .from('posts')
         .select('*')
+        .order('upvotes', { ascending: false })
         .order('created_at', { ascending: false });
       data = fallback.data;
       error = fallback.error;
@@ -207,13 +215,25 @@ export const postsRepository = {
       imageUrl = await this.uploadPostImage(newPostData.imageFile);
     }
 
-    const payload = buildPostInsertPayload({ ...newPostData, imageUrl });
+    const payload = buildPostInsertPayload({ ...newPostData, imageUrl }, true);
 
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('posts')
       .insert(payload)
       .select()
       .single();
+
+    // If optional author_avatar column isn't in posts table yet, retry without it
+    if (error && error.code === 'PGRST204' && error.message?.includes('author_avatar')) {
+      const retryPayload = buildPostInsertPayload({ ...newPostData, imageUrl }, false);
+      const retry = await supabase
+        .from('posts')
+        .insert(retryPayload)
+        .select()
+        .single();
+      data = retry.data;
+      error = retry.error;
+    }
 
     if (error) {
       throw new Error(
@@ -264,34 +284,81 @@ export const postsRepository = {
     return true;
   },
 
-  async toggleUpvote(postId, currentUpvotes) {
-    const userState = this.getUserState();
-    const alreadyUpvoted = userState.upvotedIds.includes(postId);
-    const nextUpvotes = Math.max(0, Number(currentUpvotes || 0) + (alreadyUpvoted ? -1 : 1));
-
+  // --- Supabase: Unique User Votes (`post_votes`) ---
+  async fetchUserVotes(userId) {
+    if (!userId) return [];
     const { data, error } = await supabase
+      .from('post_votes')
+      .select('post_id')
+      .eq('user_id', userId);
+
+    if (error) {
+      console.warn('No se pudieron cargar los votos del usuario:', error.message);
+      return [];
+    }
+
+    return (data || []).map((row) => row.post_id);
+  },
+
+  async toggleUpvote(postId, currentUpvotes, userId, alreadyUpvoted) {
+    if (!userId) {
+      throw new Error('Debes iniciar sesión con Google para confirmar hallazgos.');
+    }
+
+    let nextVoted = !alreadyUpvoted;
+
+    if (alreadyUpvoted) {
+      const { error: deleteError } = await supabase
+        .from('post_votes')
+        .delete()
+        .eq('post_id', postId)
+        .eq('user_id', userId);
+
+      if (deleteError) {
+        throw new Error(
+          formatSupabaseError(deleteError, 'No se pudo quitar tu voto en Supabase.')
+        );
+      }
+    } else {
+      const { error: insertError } = await supabase
+        .from('post_votes')
+        .insert({ post_id: postId, user_id: userId });
+
+      if (insertError) {
+        // Unique constraint violation (23505) means user already voted
+        if (insertError.code === '23505') {
+          return { upvotes: Number(currentUpvotes || 0), voted: true };
+        }
+        throw new Error(
+          formatSupabaseError(insertError, 'No se pudo registrar tu voto en Supabase.')
+        );
+      }
+    }
+
+    const nextUpvotes = Math.max(
+      0,
+      Number(currentUpvotes || 0) + (nextVoted ? 1 : -1)
+    );
+
+    const { data, error: updateError } = await supabase
       .from('posts')
       .update({ upvotes: nextUpvotes })
       .eq('id', postId)
       .select('id, upvotes')
       .single();
 
-    if (error) {
+    if (updateError) {
       throw new Error(
-        formatSupabaseError(error, 'No se pudo actualizar el voto en Supabase.')
+        formatSupabaseError(
+          updateError,
+          'No se pudo actualizar el contador de votos en Supabase.'
+        )
       );
     }
 
-    const nextUpvotedIds = alreadyUpvoted
-      ? userState.upvotedIds.filter((id) => id !== postId)
-      : [...userState.upvotedIds, postId];
-
-    const nextUserState = { ...userState, upvotedIds: nextUpvotedIds };
-    this.saveUserState(nextUserState);
-
     return {
       upvotes: Number(data?.upvotes ?? nextUpvotes),
-      userState: nextUserState,
+      voted: nextVoted,
     };
   },
 
@@ -350,7 +417,7 @@ export const postsRepository = {
     return (data || []).map(normalizeComment);
   },
 
-  async addComment(postId, { author, text, userId }) {
+  async addComment(postId, { author, text, userId, authorAvatar }) {
     const cleanAuthor = author?.trim() || 'Jugador_Leonida';
     const cleanText = text.trim();
 
@@ -360,6 +427,7 @@ export const postsRepository = {
       content: cleanText,
     };
     if (userId) payload.user_id = userId;
+    if (authorAvatar) payload.author_avatar = authorAvatar;
 
     let { data, error } = await supabase
       .from('comments')
@@ -367,7 +435,7 @@ export const postsRepository = {
       .select()
       .single();
 
-    // Fallback if comments table doesn't have user_id or uses `text` instead of `content`
+    // Fallback if comments table doesn't have author_avatar/user_id or uses `text` instead of `content`
     if (error && error.code === 'PGRST204') {
       const retryPayload = {
         post_id: postId,
@@ -377,6 +445,9 @@ export const postsRepository = {
         retryPayload.text = cleanText;
       } else {
         retryPayload.content = cleanText;
+      }
+      if (userId && !error.message?.includes('user_id')) {
+        retryPayload.user_id = userId;
       }
       const retry = await supabase
         .from('comments')

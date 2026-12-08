@@ -1,6 +1,54 @@
+import { useEffect, useState } from 'react';
+import L from 'leaflet';
+import {
+  ImageOverlay,
+  MapContainer,
+  Marker,
+  useMap,
+  useMapEvents,
+} from 'react-leaflet';
 import { Crosshair, MapPin, Trash2 } from 'lucide-react';
-import LeonidaMapSvg from './LeonidaMapSvg';
 import { getRegionMeta } from '../constants/gameData';
+import {
+  MAP_BOUNDS,
+  MAP_IMAGE_URL,
+  MAP_MAX_BOUNDS,
+  createPickerPinIcon,
+  fromLeafletLatLng,
+  toLeafletLatLng,
+} from '../utils/mapUtils';
+
+function PickerEvents({ disabled, onPick }) {
+  useMapEvents({
+    click(e) {
+      if (disabled) return;
+      const coords = fromLeafletLatLng(e.latlng.lat, e.latlng.lng);
+      onPick(coords);
+    },
+  });
+  return null;
+}
+
+function PickerFocusController({ focusTarget }) {
+  const map = useMap();
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      map.invalidateSize();
+      map.fitBounds(MAP_BOUNDS, { padding: [8, 8] });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [map]);
+
+  useEffect(() => {
+    if (!focusTarget) return;
+    map.flyTo(toLeafletLatLng(focusTarget.x, focusTarget.y), 0.25, {
+      duration: 0.5,
+    });
+  }, [map, focusTarget]);
+
+  return null;
+}
 
 export default function MiniMapPicker({
   region,
@@ -9,19 +57,9 @@ export default function MiniMapPicker({
   onChange,
   disabled = false,
 }) {
+  const [focusTarget, setFocusTarget] = useState(null);
   const hasPin = typeof mapX === 'number' && typeof mapY === 'number';
   const regionMeta = getRegionMeta(region);
-
-  const handleMapClick = (e) => {
-    if (disabled) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = Math.max(2, Math.min(98, ((e.clientX - rect.left) / rect.width) * 100));
-    const y = Math.max(2, Math.min(98, ((e.clientY - rect.top) / rect.height) * 100));
-    onChange({
-      mapX: Number(x.toFixed(1)),
-      mapY: Number(y.toFixed(1)),
-    });
-  };
 
   const handleUseRegionCenter = () => {
     if (disabled || !regionMeta?.mapPos) return;
@@ -29,6 +67,7 @@ export default function MiniMapPicker({
       mapX: regionMeta.mapPos.x,
       mapY: regionMeta.mapPos.y,
     });
+    setFocusTarget({ ...regionMeta.mapPos, ts: Date.now() });
   };
 
   return (
@@ -47,7 +86,7 @@ export default function MiniMapPicker({
             className="flex cursor-pointer items-center gap-1 rounded-lg border border-[#00f0ff]/35 bg-[#00f0ff]/10 px-2 py-1 text-[11px] font-semibold text-[#8cf8ff] transition-colors hover:bg-[#00f0ff]/20 disabled:opacity-50"
           >
             <Crosshair className="h-3 w-3" />
-            Marcar en {region}
+            Centrar en {region}
           </button>
           {hasPin && (
             <button
@@ -63,32 +102,32 @@ export default function MiniMapPicker({
         </div>
       </div>
 
-      <div
-        onClick={handleMapClick}
-        className="relative aspect-[16/10] w-full cursor-crosshair overflow-hidden rounded-xl border border-white/10 bg-[#06050e]"
-        title="Haz clic en el mapa para marcar la ubicación exacta"
-      >
-        <LeonidaMapSvg compact />
-
-        {hasPin && (
-          <div
-            style={{
-              left: `${mapX}%`,
-              top: `${mapY}%`,
-              transform: 'translate(-50%, -50%)',
-            }}
-            className="pointer-events-none absolute z-20"
-          >
-            <span className="absolute -inset-2 animate-ping rounded-full bg-[#ff2a85]/50" />
-            <span className="relative flex h-6 w-6 items-center justify-center rounded-full border-2 border-white bg-[#ff2a85] text-white shadow-[0_0_16px_#ff2a85]">
-              <MapPin className="h-3.5 w-3.5" />
-            </span>
-          </div>
-        )}
+      <div className="relative h-64 w-full overflow-hidden rounded-xl border border-white/10 bg-[#061826] sm:h-72">
+        <MapContainer
+          crs={L.CRS.Simple}
+          bounds={MAP_BOUNDS}
+          maxBounds={MAP_MAX_BOUNDS}
+          maxBoundsViscosity={0.85}
+          minZoom={-1.5}
+          maxZoom={2}
+          zoomSnap={0.25}
+          attributionControl={false}
+          className="h-full w-full cursor-crosshair"
+        >
+          <ImageOverlay url={MAP_IMAGE_URL} bounds={MAP_BOUNDS} />
+          <PickerFocusController focusTarget={focusTarget} />
+          <PickerEvents disabled={disabled} onPick={onChange} />
+          {hasPin && (
+            <Marker
+              position={toLeafletLatLng(mapX, mapY)}
+              icon={createPickerPinIcon()}
+            />
+          )}
+        </MapContainer>
       </div>
 
       <p className="mt-2 flex items-center justify-between text-[11px] text-slate-400">
-        <span>Haz clic sobre el mapa para colocar el pin exacto del hallazgo.</span>
+        <span>Haz clic sobre el mapa (puedes hacer zoom) para marcar el punto exacto.</span>
         <span className="font-tech font-bold text-[#00f0ff]">
           {hasPin ? `X: ${mapX} · Y: ${mapY}` : 'Sin coordenadas'}
         </span>

@@ -26,6 +26,7 @@ import MiniMapPicker from './MiniMapPicker';
 export default function CreatePostModal({
   defaultAuthorName,
   authUser,
+  onSignInWithGoogle,
   onCreatePost,
   onClose,
 }) {
@@ -151,6 +152,7 @@ export default function CreatePostModal({
       await onCreatePost({
         title: title.trim(),
         author: authUser?.name || author.trim() || 'Explorador_VC',
+        authorAvatar: authUser?.avatarUrl || '',
         userId: authUser?.id || null,
         category,
         region,
@@ -217,7 +219,37 @@ export default function CreatePostModal({
           </button>
         </div>
 
-        {/* Form Body */}
+        {/* Form Body or Google Auth Gate */}
+        {!authUser ? (
+          <div className="flex flex-col items-center justify-center px-6 py-12 text-center">
+            <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#00f0ff]/40 bg-[#00f0ff]/12 text-[#00f0ff] shadow-[0_0_24px_rgba(0,240,255,0.2)]">
+              <Sparkles className="h-7 w-7" />
+            </div>
+            <h3 className="font-display text-xl font-extrabold text-white">
+              Inicia sesión con Google para comentar o aportar ubicaciones
+            </h3>
+            <p className="mt-2 max-w-md text-sm text-slate-300">
+              Para mantener la base de datos de Leonida verificada y libre de
+              spam, necesitas tu cuenta de Google antes de publicar un hallazgo.
+            </p>
+            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={onSignInWithGoogle}
+                className="sunset-btn flex cursor-pointer items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-bold text-white"
+              >
+                <span>Entrar con Google</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-4 py-2.5 text-sm font-semibold text-slate-300 hover:text-white"
+              >
+                Seguir explorando
+              </button>
+            </div>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="overflow-y-auto p-5 sm:p-6">
           {errorMessage && (
             <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-rose-500/45 bg-rose-500/15 px-3.5 py-3 text-xs font-medium text-rose-200">
@@ -554,6 +586,7 @@ export default function CreatePostModal({
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );
