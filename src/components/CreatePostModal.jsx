@@ -14,26 +14,33 @@ import {
   DIFFICULTIES,
   REGIONS,
   getCategoryMeta,
+  getRegionMeta,
 } from '../constants/gameData';
 import {
   compressImageFile,
   createLeonidaPlaceholder,
   formatFileSize,
 } from '../utils/imageUtils';
+import MiniMapPicker from './MiniMapPicker';
 
 export default function CreatePostModal({
   defaultAuthorName,
+  authUser,
   onCreatePost,
   onClose,
 }) {
   const fileInputRef = useRef(null);
 
   const [title, setTitle] = useState('');
-  const [author, setAuthor] = useState(defaultAuthorName || '');
+  const [author, setAuthor] = useState(authUser?.name || defaultAuthorName || '');
   const [category, setCategory] = useState(CATEGORIES[0].id);
   const [region, setRegion] = useState(REGIONS[0].id);
   const [difficulty, setDifficulty] = useState('Medio');
   const [coordinates, setCoordinates] = useState('');
+  const [mapCoords, setMapCoords] = useState(() => {
+    const initial = getRegionMeta(REGIONS[0].id)?.mapPos;
+    return initial ? { mapX: initial.x, mapY: initial.y } : { mapX: null, mapY: null };
+  });
   const [description, setDescription] = useState('');
   const [instructions, setInstructions] = useState('');
   const [isSpoiler, setIsSpoiler] = useState(false);
@@ -143,11 +150,14 @@ export default function CreatePostModal({
     try {
       await onCreatePost({
         title: title.trim(),
-        author: author.trim() || 'Explorador_VC',
+        author: authUser?.name || author.trim() || 'Explorador_VC',
+        userId: authUser?.id || null,
         category,
         region,
         difficulty,
         coordinates: coordinates.trim(),
+        mapX: mapCoords.mapX,
+        mapY: mapCoords.mapY,
         description: description.trim(),
         instructions: instructions.trim() || description.trim(),
         isSpoiler,
@@ -364,16 +374,16 @@ export default function CreatePostModal({
 
             <div>
               <label className="mb-1.5 block text-xs font-bold tracking-wider text-slate-300 uppercase">
-                Tu Apodo
+                {authUser ? 'Cuenta Google' : 'Tu Apodo (Invitado)'}
               </label>
               <input
                 type="text"
-                disabled={isSubmitting}
-                value={author}
+                disabled={isSubmitting || Boolean(authUser)}
+                value={authUser ? authUser.name : author}
                 onChange={(e) => setAuthor(e.target.value)}
                 placeholder="Ej. ViceRunner"
                 maxLength={28}
-                className="w-full rounded-xl border border-white/10 bg-[#0b0a14]/85 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#00f0ff]/60 focus:outline-none"
+                className="w-full rounded-xl border border-white/10 bg-[#0b0a14]/85 px-3.5 py-2.5 text-sm text-white placeholder-slate-500 focus:border-[#00f0ff]/60 focus:outline-none disabled:border-[#00f0ff]/35 disabled:text-[#8cf8ff]"
               />
             </div>
           </div>
@@ -405,7 +415,14 @@ export default function CreatePostModal({
               <select
                 disabled={isSubmitting}
                 value={region}
-                onChange={(e) => setRegion(e.target.value)}
+                onChange={(e) => {
+                  const nextRegion = e.target.value;
+                  setRegion(nextRegion);
+                  const regPos = getRegionMeta(nextRegion)?.mapPos;
+                  if (regPos) {
+                    setMapCoords({ mapX: regPos.x, mapY: regPos.y });
+                  }
+                }}
                 className="w-full cursor-pointer rounded-xl border border-white/10 bg-[#0b0a14]/90 px-3 py-2.5 text-sm text-white focus:border-[#ff7b00]/60 focus:outline-none"
               >
                 {REGIONS.map((reg) => (
@@ -433,6 +450,17 @@ export default function CreatePostModal({
                 ))}
               </select>
             </div>
+          </div>
+
+          {/* Interactive Mini-Map Picker */}
+          <div className="mt-4">
+            <MiniMapPicker
+              region={region}
+              mapX={mapCoords.mapX}
+              mapY={mapCoords.mapY}
+              onChange={setMapCoords}
+              disabled={isSubmitting}
+            />
           </div>
 
           {/* Exact Location Hint */}

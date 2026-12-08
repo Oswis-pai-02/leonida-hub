@@ -45,6 +45,9 @@ function normalizePost(row) {
     category: row.category || 'Easter Eggs',
     region: row.region || 'Vice City',
     coordinates: row.coordinates || `${row.region || 'Leonida'} · Ubicación comunitaria`,
+    mapX: row.map_x !== null && row.map_x !== undefined ? Number(row.map_x) : null,
+    mapY: row.map_y !== null && row.map_y !== undefined ? Number(row.map_y) : null,
+    userId: row.user_id || null,
     difficulty: row.difficulty || 'Medio',
     author: row.author || 'Explorador_VC',
     createdAt: row.created_at || new Date().toISOString(),
@@ -62,14 +65,15 @@ function normalizeComment(row) {
   return {
     id: row.id,
     postId: row.post_id,
+    userId: row.user_id || null,
     author: row.author || 'Jugador_Leonida',
     text: row.content ?? row.text ?? '',
     createdAt: row.created_at || new Date().toISOString(),
   };
 }
 
-function buildPostInsertPayload(data, includeExtended = true) {
-  const base = {
+function buildPostInsertPayload(data) {
+  const payload = {
     title: data.title.trim(),
     category: data.category,
     region: data.region,
@@ -81,14 +85,16 @@ function buildPostInsertPayload(data, includeExtended = true) {
     description: data.description.trim(),
   };
 
-  if (includeExtended) {
-    return {
-      ...base,
-      coordinates: data.coordinates?.trim() || `${data.region} · Ubicación comunitaria`,
-      instructions: data.instructions?.trim() || data.description.trim(),
-    };
+  if (typeof data.mapX === 'number' && typeof data.mapY === 'number') {
+    payload.map_x = data.mapX;
+    payload.map_y = data.mapY;
   }
-  return base;
+
+  if (data.userId) {
+    payload.user_id = data.userId;
+  }
+
+  return payload;
 }
 
 export const postsRepository = {
@@ -201,25 +207,13 @@ export const postsRepository = {
       imageUrl = await this.uploadPostImage(newPostData.imageFile);
     }
 
-    const payload = buildPostInsertPayload({ ...newPostData, imageUrl }, true);
+    const payload = buildPostInsertPayload({ ...newPostData, imageUrl });
 
-    let { data, error } = await supabase
+    const { data, error } = await supabase
       .from('posts')
       .insert(payload)
       .select()
       .single();
-
-    // If optional columns like coordinates/instructions aren't in the user's schema, retry with core columns
-    if (error && error.code === 'PGRST204') {
-      const corePayload = buildPostInsertPayload({ ...newPostData, imageUrl }, false);
-      const retry = await supabase
-        .from('posts')
-        .insert(corePayload)
-        .select()
-        .single();
-      data = retry.data;
-      error = retry.error;
-    }
 
     if (error) {
       throw new Error(
@@ -231,24 +225,12 @@ export const postsRepository = {
   },
 
   async seedInitialPosts() {
-    const payloads = SEED_POSTS.map((post) => buildPostInsertPayload(post, true));
+    const payloads = SEED_POSTS.map((post) => buildPostInsertPayload(post));
 
-    let { data, error } = await supabase
+    const { data, error } = await supabase
       .from('posts')
       .insert(payloads)
       .select();
-
-    if (error && error.code === 'PGRST204') {
-      const corePayloads = SEED_POSTS.map((post) =>
-        buildPostInsertPayload(post, false)
-      );
-      const retry = await supabase
-        .from('posts')
-        .insert(corePayloads)
-        .select();
-      data = retry.data;
-      error = retry.error;
-    }
 
     if (error) {
       throw new Error(
@@ -265,6 +247,21 @@ export const postsRepository = {
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
       );
+  },
+
+  async deletePost(postId) {
+    const { error } = await supabase.from('posts').delete().eq('id', postId);
+
+    if (error) {
+      throw new Error(
+        formatSupabaseError(
+          error,
+          'No se pudo eliminar la publicación en Supabase.'
+        )
+      );
+    }
+
+    return true;
   },
 
   async toggleUpvote(postId, currentUpvotes) {
@@ -353,29 +350,37 @@ export const postsRepository = {
     return (data || []).map(normalizeComment);
   },
 
-  async addComment(postId, { author, text }) {
+  async addComment(postId, { author, text, userId }) {
     const cleanAuthor = author?.trim() || 'Jugador_Leonida';
     const cleanText = text.trim();
 
+    const payload = {
+      post_id: postId,
+      author: cleanAuthor,
+      content: cleanText,
+    };
+    if (userId) payload.user_id = userId;
+
     let { data, error } = await supabase
       .from('comments')
-      .insert({
-        post_id: postId,
-        author: cleanAuthor,
-        content: cleanText,
-      })
+      .insert(payload)
       .select()
       .single();
 
-    // Fallback if the table uses `text` instead of `content`
-    if (error && error.code === 'PGRST204' && error.message?.includes('content')) {
+    // Fallback if comments table doesn't have user_id or uses `text` instead of `content`
+    if (error && error.code === 'PGRST204') {
+      const retryPayload = {
+        post_id: postId,
+        author: cleanAuthor,
+      };
+      if (error.message?.includes('content')) {
+        retryPayload.text = cleanText;
+      } else {
+        retryPayload.content = cleanText;
+      }
       const retry = await supabase
         .from('comments')
-        .insert({
-          post_id: postId,
-          author: cleanAuthor,
-          text: cleanText,
-        })
+        .insert(retryPayload)
         .select()
         .single();
       data = retry.data;

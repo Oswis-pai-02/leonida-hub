@@ -1,9 +1,11 @@
 import {
   ArrowUpDown,
   CheckCircle2,
+  Flag,
   MapPin,
   RotateCcw,
   Search,
+  ShieldAlert,
   SlidersHorizontal,
   X,
 } from 'lucide-react';
@@ -20,6 +22,10 @@ export default function FilterBar({
   onSortChange,
   onlyUnfound,
   onToggleOnlyUnfound,
+  isAdmin,
+  onlyReported,
+  reportedCount,
+  onToggleOnlyReported,
   resultCount,
   totalCount,
   onResetFilters,
@@ -28,7 +34,8 @@ export default function FilterBar({
     searchQuery.trim() !== '' ||
     selectedCategory !== 'ALL' ||
     selectedRegion !== 'ALL' ||
-    onlyUnfound;
+    onlyUnfound ||
+    onlyReported;
 
   return (
     <section className="glass-panel rounded-2xl p-4 sm:p-5">
@@ -125,7 +132,7 @@ export default function FilterBar({
           Todas
         </button>
 
-        {CATEGORIES.map((category) => {
+          {CATEGORIES.map((category) => {
           const isActive = selectedCategory === category.id;
           return (
             <button
@@ -144,6 +151,25 @@ export default function FilterBar({
             </button>
           );
         })}
+
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={onToggleOnlyReported}
+            className={`ml-auto flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-all ${
+              onlyReported
+                ? 'border-rose-500/80 bg-rose-500/25 text-white shadow-[0_0_16px_rgba(244,63,94,0.4)]'
+                : 'border-rose-500/35 bg-rose-500/10 text-rose-300 hover:border-rose-500/60 hover:bg-rose-500/20'
+            }`}
+          >
+            <ShieldAlert className="h-3.5 w-3.5" />
+            <span>Reportados</span>
+            <span className="font-tech flex items-center gap-0.5 rounded-full bg-black/35 px-1.5 py-0.5 text-[10px]">
+              <Flag className="h-2.5 w-2.5" />
+              {reportedCount}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Quick Region Chips + Result Counter */}

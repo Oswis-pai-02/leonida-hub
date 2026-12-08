@@ -13,6 +13,7 @@ import {
   MessageSquare,
   RefreshCw,
   Send,
+  Trash2,
   User,
   X,
 } from 'lucide-react';
@@ -27,17 +28,21 @@ import { postsRepository } from '../services/postsRepository';
 
 export default function PostDetailModal({
   post,
+  authUser,
+  isAdmin,
   isUpvoted,
   isUpvoting,
   isFound,
   isReported,
   isReporting,
+  isDeleting,
   isSpoilerBlurred,
   defaultAuthorName,
   onRevealSpoiler,
   onToggleUpvote,
   onToggleFound,
   onReportPost,
+  onDeletePost,
   onCommentAdded,
   onAuthorSaved,
   onClose,
@@ -48,8 +53,11 @@ export default function PostDetailModal({
   const [showReportConfirm, setShowReportConfirm] = useState(false);
   const [reportReason, setReportReason] = useState('Spoiler sin etiqueta');
   const [reportError, setReportError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
 
-  const [commentAuthor, setCommentAuthor] = useState(defaultAuthorName || '');
+  const [commentAuthor, setCommentAuthor] = useState(
+    authUser?.name || defaultAuthorName || ''
+  );
   const [commentText, setCommentText] = useState('');
   const [isSubmittingComment, setIsSubmittingComment] = useState(false);
   const [submitError, setSubmitError] = useState('');
@@ -108,9 +116,10 @@ export default function PostDetailModal({
     setIsSubmittingComment(true);
 
     try {
-      const authorToUse = commentAuthor.trim() || 'Explorador_VC';
+      const authorToUse = authUser?.name || commentAuthor.trim() || 'Explorador_VC';
       const newComment = await postsRepository.addComment(post.id, {
         author: authorToUse,
+        userId: authUser?.id || null,
         text: commentText.trim(),
       });
       setComments((prev) => [...prev, newComment]);
@@ -336,7 +345,14 @@ export default function PostDetailModal({
                   : `${comments.length} comentarios`}
               </span>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {isAdmin && post.reports > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-xl border border-rose-500/45 bg-rose-500/15 px-2.5 py-1.5 text-xs font-bold text-rose-200">
+                    <Flag className="h-3.5 w-3.5" />
+                    {post.reports} {post.reports === 1 ? 'reporte' : 'reportes'}
+                  </span>
+                )}
+
                 {isReported ? (
                   <span className="inline-flex items-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs font-semibold text-amber-300">
                     <Flag className="h-3.5 w-3.5" />
@@ -356,6 +372,42 @@ export default function PostDetailModal({
                     <span>Reportar</span>
                   </button>
                 )}
+
+                {isAdmin &&
+                  (confirmDelete ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={isDeleting}
+                        onClick={() => setConfirmDelete(false)}
+                        className="cursor-pointer rounded-xl border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs text-slate-300 hover:text-white"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isDeleting}
+                        onClick={() => onDeletePost(post.id)}
+                        className="flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-500/70 bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-500 disabled:opacity-60"
+                      >
+                        {isDeleting ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        <span>Sí, eliminar</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDelete(true)}
+                      className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/12 px-3 py-1.5 text-xs font-bold text-rose-300 transition-colors hover:border-rose-500/70 hover:bg-rose-500/25 hover:text-white"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>Eliminar publicación</span>
+                    </button>
+                  ))}
               </div>
             </div>
 
@@ -445,16 +497,16 @@ export default function PostDetailModal({
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                   <div className="sm:col-span-1">
                     <label className="mb-1 block text-xs font-semibold text-slate-400">
-                      Tu apodo
+                      {authUser ? 'Cuenta Google' : 'Tu apodo'}
                     </label>
                     <input
                       type="text"
-                      disabled={isSubmittingComment}
-                      value={commentAuthor}
+                      disabled={isSubmittingComment || Boolean(authUser)}
+                      value={authUser ? authUser.name : commentAuthor}
                       onChange={(e) => setCommentAuthor(e.target.value)}
                       placeholder="Ej. Lucia_VC"
                       maxLength={28}
-                      className="w-full rounded-xl border border-white/10 bg-[#141126] px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-[#00f0ff]/60 focus:outline-none"
+                      className="w-full rounded-xl border border-white/10 bg-[#141126] px-3 py-2 text-sm text-white placeholder-slate-500 focus:border-[#00f0ff]/60 focus:outline-none disabled:border-[#00f0ff]/35 disabled:text-[#8cf8ff]"
                     />
                   </div>
                   <div className="sm:col-span-2">

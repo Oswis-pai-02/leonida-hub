@@ -1,13 +1,16 @@
+import { useState } from 'react';
 import {
   AlertTriangle,
   BadgeCheck,
   CheckCircle2,
   Clock,
   Eye,
+  Flag,
   Flame,
   Loader2,
   MapPin,
   MessageSquare,
+  Trash2,
   User,
 } from 'lucide-react';
 import { getCategoryMeta, getDifficultyMeta } from '../constants/gameData';
@@ -19,12 +22,16 @@ export default function PostCard({
   isUpvoted,
   isUpvoting,
   isFound,
+  isAdmin,
+  isDeleting,
   isSpoilerBlurred,
   onRevealSpoiler,
   onToggleUpvote,
   onToggleFound,
+  onDeletePost,
   onOpenDetail,
 }) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const categoryMeta = getCategoryMeta(post.category);
   const difficultyMeta = getDifficultyMeta(post.difficulty);
   const commentCount = post.commentCount ?? post.comments?.length ?? 0;
@@ -74,6 +81,12 @@ export default function PostCard({
               <span className="flex items-center gap-1 rounded-lg border border-emerald-400/50 bg-emerald-500/25 px-2 py-1 text-[10px] font-bold tracking-wider text-emerald-200 uppercase backdrop-blur-md">
                 <CheckCircle2 className="h-3 w-3" />
                 Encontrado
+              </span>
+            )}
+            {isAdmin && post.reports > 0 && (
+              <span className="flex items-center gap-1 rounded-lg border border-rose-500/60 bg-rose-600/35 px-2 py-1 text-[10px] font-bold tracking-wider text-rose-100 uppercase backdrop-blur-md">
+                <Flag className="h-3 w-3" />
+                {post.reports} {post.reports === 1 ? 'reporte' : 'reportes'}
               </span>
             )}
           </div>
@@ -211,6 +224,52 @@ export default function PostCard({
             <span>{isFound ? 'Encontrado' : 'Ya lo encontré'}</span>
           </button>
         </div>
+
+        {/* Admin Moderation Bar */}
+        {isAdmin && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="mt-3 flex items-center justify-between gap-2 border-t border-rose-500/20 pt-2.5 text-xs"
+          >
+            <span className="text-[11px] font-semibold text-rose-300/90">
+              Moderación Admin
+            </span>
+            {confirmDelete ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={() => setConfirmDelete(false)}
+                  className="cursor-pointer rounded-lg border border-white/15 bg-white/5 px-2 py-1 text-[11px] text-slate-300 hover:text-white"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={() => onDeletePost(post.id)}
+                  className="flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/70 bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-500 disabled:opacity-60"
+                >
+                  {isDeleting ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3 w-3" />
+                  )}
+                  <span>Confirmar</span>
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="flex cursor-pointer items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/12 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition-colors hover:border-rose-500/70 hover:bg-rose-500/25 hover:text-white"
+              >
+                <Trash2 className="h-3 w-3" />
+                <span>Eliminar publicación</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </article>
   );

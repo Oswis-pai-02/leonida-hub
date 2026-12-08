@@ -11,3 +11,5 @@ if (!supabaseUrl || !supabaseAnonKey) {
 
 export const supabase = createClient(supabaseUrl || '', supabaseAnonKey || '');
 export const STORAGE_BUCKET = 'post-images';
+export const ADMIN_EMAIL =
+  import.meta.env.VITE_ADMIN_EMAIL || 'oswaldo.do-ch@hotmail.com';

@@ -15,9 +15,25 @@ import {
 import Navbar from './components/Navbar';
 import FilterBar from './components/FilterBar';
 import PostCard from './components/PostCard';
+import InteractiveMapView from './components/InteractiveMapView';
 import PostDetailModal from './components/PostDetailModal';
 import CreatePostModal from './components/CreatePostModal';
 import { postsRepository } from './services/postsRepository';
+import { ADMIN_EMAIL, supabase } from './lib/supabase';
+
+function mapSupabaseUser(user) {
+  if (!user) return null;
+  const meta = user.user_metadata || {};
+  return {
+    id: user.id,
+    email: user.email || '',
+    name:
+      meta.full_name ||
+      meta.name ||
+      (user.email ? user.email.split('@')[0] : 'Jugador_Leonida'),
+    avatarUrl: meta.avatar_url || meta.picture || '',
+  };
+}
 
 function PostGridSkeleton() {
   return (
@@ -49,7 +65,15 @@ export default function App() {
   const [isSeeding, setIsSeeding] = useState(false);
   const [upvotingIds, setUpvotingIds] = useState([]);
   const [reportingIds, setReportingIds] = useState([]);
+  const [deletingIds, setDeletingIds] = useState([]);
   const [errorBanner, setErrorBanner] = useState('');
+
+  // Auth state (Supabase Google OAuth)
+  const [authUser, setAuthUser] = useState(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(false);
+
+  // View mode: 'feed' (Vista Foro) | 'map' (Mapa Interactivo)
+  const [viewMode, setViewMode] = useState('feed');
 
   // Personal progress & preferences stay in localStorage
   const [userState, setUserState] = useState(() =>
@@ -62,6 +86,7 @@ export default function App() {
   const [selectedRegion, setSelectedRegion] = useState('ALL');
   const [sortBy, setSortBy] = useState('recent');
   const [onlyUnfound, setOnlyUnfound] = useState(false);
+  const [onlyReported, setOnlyReported] = useState(false);
 
   // Per-session individually revealed spoiler post IDs
   const [revealedSpoilerIds, setRevealedSpoilerIds] = useState([]);
@@ -71,6 +96,11 @@ export default function App() {
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
+  const isAdmin = Boolean(
+    authUser?.email &&
+      authUser.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+  );
+
   const showToast = (message) => {
     setToastMessage(message);
     window.clearTimeout(window.__leonidaToastTimer);
@@ -78,6 +108,34 @@ export default function App() {
       setToastMessage('');
     }, 3400);
   };
+
+  // Subscribe to Supabase Auth session
+  useEffect(() => {
+    let mounted = true;
+
+    supabase.auth.getSession().then(({ data }) => {
+      if (mounted) {
+        setAuthUser(mapSupabaseUser(data?.session?.user));
+      }
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (mounted) {
+        const mapped = mapSupabaseUser(session?.user);
+        setAuthUser(mapped);
+        if (!mapped) {
+          setOnlyReported(false);
+        }
+      }
+    });
+
+    return () => {
+      mounted = false;
+      subscription?.unsubscribe();
+    };
+  }, []);
 
   const loadPosts = useCallback(async () => {
     setIsLoadingPosts(true);
@@ -98,7 +156,34 @@ export default function App() {
     loadPosts();
   }, [loadPosts]);
 
-  // Handlers
+  // Auth handlers
+  const handleSignInWithGoogle = async () => {
+    setIsAuthLoading(true);
+    setErrorBanner('');
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: window.location.origin,
+        },
+      });
+      if (error) throw error;
+    } catch (err) {
+      setErrorBanner(
+        err?.message ||
+          'No se pudo iniciar sesión con Google. Verifica el proveedor Google en Supabase Auth.'
+      );
+      setIsAuthLoading(false);
+    }
+  };
+
+  const handleSignOut = async () => {
+    await supabase.auth.signOut();
+    setOnlyReported(false);
+    showToast('Sesión cerrada. Puedes seguir explorando como invitado.');
+  };
+
+  // Post & filter handlers
   const handleToggleSpoilerFree = () => {
     const nextEnabled = !userState.spoilerFreeMode;
     const nextState = postsRepository.setSpoilerFreeMode(nextEnabled);
@@ -165,14 +250,38 @@ export default function App() {
         prev.map((p) => (p.id === postId ? { ...p, reports } : p))
       );
       setUserState(nextUserState);
-      showToast(`Publicación reportada (${reason}). ¡Gracias por ayudar a moderar Leonida Hub!`);
+      showToast(
+        `Publicación reportada (${reason}). ¡Gracias por ayudar a moderar Leonida Hub!`
+      );
     } finally {
       setReportingIds((prev) => prev.filter((id) => id !== postId));
     }
   };
 
+  const handleDeletePost = async (postId) => {
+    if (!isAdmin || deletingIds.includes(postId)) return;
+
+    setDeletingIds((prev) => [...prev, postId]);
+    setErrorBanner('');
+    try {
+      await postsRepository.deletePost(postId);
+      setPosts((prev) => prev.filter((p) => p.id !== postId));
+      if (activePostId === postId) {
+        setActivePostId(null);
+      }
+      showToast('Publicación eliminada permanentemente de Supabase.');
+    } catch (err) {
+      setErrorBanner(
+        err?.message ||
+          'No se pudo eliminar la publicación. Verifica las políticas DELETE de RLS en Supabase.'
+      );
+    } finally {
+      setDeletingIds((prev) => prev.filter((id) => id !== postId));
+    }
+  };
+
   const handleCreatePost = async (newPostData) => {
-    if (newPostData.author) {
+    if (!authUser && newPostData.author) {
       const updatedUser = postsRepository.setAuthorName(newPostData.author);
       setUserState(updatedUser);
     }
@@ -211,8 +320,10 @@ export default function App() {
   };
 
   const handleAuthorSaved = (authorName) => {
-    const updatedUser = postsRepository.setAuthorName(authorName);
-    setUserState(updatedUser);
+    if (!authUser) {
+      const updatedUser = postsRepository.setAuthorName(authorName);
+      setUserState(updatedUser);
+    }
   };
 
   const handleResetFilters = () => {
@@ -220,6 +331,7 @@ export default function App() {
     setSelectedCategory('ALL');
     setSelectedRegion('ALL');
     setOnlyUnfound(false);
+    setOnlyReported(false);
   };
 
   // Computed stats
@@ -233,11 +345,19 @@ export default function App() {
     [posts]
   );
 
+  const reportedCount = useMemo(
+    () => posts.filter((p) => (p.reports || 0) > 0).length,
+    [posts]
+  );
+
   // Filtered & sorted posts
   const filteredPosts = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
 
     const filtered = posts.filter((post) => {
+      if (isAdmin && onlyReported && (post.reports || 0) <= 0) {
+        return false;
+      }
       if (selectedCategory !== 'ALL' && post.category !== selectedCategory) {
         return false;
       }
@@ -266,6 +386,10 @@ export default function App() {
     });
 
     return [...filtered].sort((a, b) => {
+      if (isAdmin && onlyReported) {
+        const diffReports = (b.reports || 0) - (a.reports || 0);
+        if (diffReports !== 0) return diffReports;
+      }
       if (sortBy === 'upvotes') return (b.upvotes || 0) - (a.upvotes || 0);
       if (sortBy === 'comments') {
         return (b.commentCount || 0) - (a.commentCount || 0);
@@ -278,6 +402,8 @@ export default function App() {
     selectedCategory,
     selectedRegion,
     onlyUnfound,
+    isAdmin,
+    onlyReported,
     sortBy,
     userState.foundIds,
   ]);
@@ -301,8 +427,15 @@ export default function App() {
         foundCount={validFoundCount}
         totalCount={posts.length}
         spoilerFreeMode={userState.spoilerFreeMode}
+        viewMode={viewMode}
+        onViewModeChange={setViewMode}
         onToggleSpoilerFree={handleToggleSpoilerFree}
         onOpenCreateModal={() => setIsCreateOpen(true)}
+        authUser={authUser}
+        isAdmin={isAdmin}
+        isAuthLoading={isAuthLoading}
+        onSignInWithGoogle={handleSignInWithGoogle}
+        onSignOut={handleSignOut}
       />
 
       <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 lg:px-8">
@@ -353,16 +486,15 @@ export default function App() {
             <div className="max-w-2xl">
               <div className="inline-flex items-center gap-1.5 rounded-full border border-[#ff7b00]/35 bg-[#ff7b00]/12 px-3 py-1 text-xs font-semibold text-[#ffb066]">
                 <Sparkles className="h-3.5 w-3.5" />
-                Red Colaborativa en Vivo · Conectada a Supabase
+                Red Colaborativa en Vivo · Mapa Interactivo y Base de Datos
               </div>
               <h2 className="font-display mt-3 text-2xl font-black tracking-tight text-white sm:text-4xl">
                 Descubre y verifica los secretos de{' '}
                 <span className="sunset-gradient-text">Vice City y Leonida</span>
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-slate-300 sm:text-base">
-                Explora robos, autos raros, cajeros remolcables y Easter Eggs
-                reportados por la comunidad. Valida hallazgos reales y marca tu
-                camino al 100%.
+                Explora robos, autos raros, cajeros remolcables y Easter Eggs en
+                el foro o directamente sobre el mapa interactivo de Leonida.
               </p>
             </div>
 
@@ -405,15 +537,27 @@ export default function App() {
           onSortChange={setSortBy}
           onlyUnfound={onlyUnfound}
           onToggleOnlyUnfound={() => setOnlyUnfound((prev) => !prev)}
+          isAdmin={isAdmin}
+          onlyReported={onlyReported}
+          reportedCount={reportedCount}
+          onToggleOnlyReported={() => setOnlyReported((prev) => !prev)}
           resultCount={filteredPosts.length}
           totalCount={posts.length}
           onResetFilters={handleResetFilters}
         />
 
-        {/* Community Feed Grid */}
+        {/* Main Content: Interactive Map OR Community Feed */}
         <section className="mt-6">
           {isLoadingPosts ? (
             <PostGridSkeleton />
+          ) : viewMode === 'map' ? (
+            <InteractiveMapView
+              posts={filteredPosts}
+              foundIds={userState.foundIds}
+              spoilerFreeMode={userState.spoilerFreeMode}
+              revealedSpoilerIds={revealedSpoilerIds}
+              onSelectPost={(id) => setActivePostId(id)}
+            />
           ) : posts.length === 0 ? (
             <div className="glass-panel flex flex-col items-center justify-center rounded-3xl px-6 py-16 text-center">
               <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-[#00f0ff]/35 bg-[#00f0ff]/10 text-[#00f0ff]">
@@ -463,11 +607,14 @@ export default function App() {
                 <SearchX className="h-7 w-7" />
               </div>
               <h3 className="font-display text-xl font-bold text-white">
-                No se encontraron hallazgos con esos filtros
+                {onlyReported
+                  ? 'No hay publicaciones reportadas pendientes'
+                  : 'No se encontraron hallazgos con esos filtros'}
               </h3>
               <p className="mt-1.5 max-w-md text-sm text-slate-400">
-                Prueba ajustando tu búsqueda o comparte tú mismo el primer
-                descubrimiento en esta zona de Leonida.
+                {onlyReported
+                  ? 'La comunidad de Leonida está limpia por ahora.'
+                  : 'Prueba ajustando tu búsqueda o comparte tú mismo el primer descubrimiento en esta zona de Leonida.'}
               </p>
               <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
                 <button
@@ -477,14 +624,16 @@ export default function App() {
                 >
                   Restablecer filtros
                 </button>
-                <button
-                  type="button"
-                  onClick={() => setIsCreateOpen(true)}
-                  className="sunset-btn flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold text-white"
-                >
-                  <Plus className="h-4 w-4" />
-                  Publicar Hallazgo
-                </button>
+                {!onlyReported && (
+                  <button
+                    type="button"
+                    onClick={() => setIsCreateOpen(true)}
+                    className="sunset-btn flex cursor-pointer items-center gap-1.5 rounded-xl px-4 py-2.5 text-sm font-bold text-white"
+                  >
+                    <Plus className="h-4 w-4" />
+                    Publicar Hallazgo
+                  </button>
+                )}
               </div>
             </div>
           ) : (
@@ -496,10 +645,13 @@ export default function App() {
                   isUpvoted={userState.upvotedIds.includes(post.id)}
                   isUpvoting={upvotingIds.includes(post.id)}
                   isFound={userState.foundIds.includes(post.id)}
+                  isAdmin={isAdmin}
+                  isDeleting={deletingIds.includes(post.id)}
                   isSpoilerBlurred={isPostSpoilerBlurred(post)}
                   onRevealSpoiler={handleRevealSpoiler}
                   onToggleUpvote={handleToggleUpvote}
                   onToggleFound={handleToggleFound}
+                  onDeletePost={handleDeletePost}
                   onOpenDetail={(id) => setActivePostId(id)}
                 />
               ))}
@@ -523,17 +675,21 @@ export default function App() {
       {activePost && (
         <PostDetailModal
           post={activePost}
+          authUser={authUser}
+          isAdmin={isAdmin}
           isUpvoted={userState.upvotedIds.includes(activePost.id)}
           isUpvoting={upvotingIds.includes(activePost.id)}
           isFound={userState.foundIds.includes(activePost.id)}
           isReported={(userState.reportedIds || []).includes(activePost.id)}
           isReporting={reportingIds.includes(activePost.id)}
+          isDeleting={deletingIds.includes(activePost.id)}
           isSpoilerBlurred={isPostSpoilerBlurred(activePost)}
           defaultAuthorName={userState.authorName}
           onRevealSpoiler={handleRevealSpoiler}
           onToggleUpvote={handleToggleUpvote}
           onToggleFound={handleToggleFound}
           onReportPost={handleReportPost}
+          onDeletePost={handleDeletePost}
           onCommentAdded={handleCommentAdded}
           onAuthorSaved={handleAuthorSaved}
           onClose={() => setActivePostId(null)}
@@ -544,6 +700,7 @@ export default function App() {
       {isCreateOpen && (
         <CreatePostModal
           defaultAuthorName={userState.authorName}
+          authUser={authUser}
           onCreatePost={handleCreatePost}
           onClose={() => setIsCreateOpen(false)}
         />
