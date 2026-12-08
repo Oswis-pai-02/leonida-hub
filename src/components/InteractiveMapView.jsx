@@ -108,7 +108,7 @@ export default function InteractiveMapView({
           maxBounds={MAP_MAX_BOUNDS}
           maxBoundsViscosity={0.85}
           minZoom={-1}
-          maxZoom={2.5}
+          maxZoom={3.5}
           zoomSnap={0.25}
           zoomDelta={0.5}
           wheelPxPerZoomLevel={80}
