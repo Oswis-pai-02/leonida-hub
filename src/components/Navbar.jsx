@@ -6,6 +6,7 @@ import {
   Loader2,
   LogOut,
   Map as MapIcon,
+  MessagesSquare,
   Plus,
   ShieldCheck,
   Trophy,
@@ -83,7 +84,7 @@ export default function Navbar({
             </div>
           </div>
 
-          {/* View Mode Switcher: Vista Foro vs Mapa Interactivo */}
+          {/* View Mode Switcher: Hallazgos / Mapa Interactivo / Comunidad */}
           <div
             role="tablist"
             aria-label="Cambiar vista"
@@ -94,28 +95,42 @@ export default function Navbar({
               role="tab"
               aria-selected={viewMode === 'feed'}
               onClick={() => onViewModeChange('feed')}
-              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all sm:text-sm ${
+              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all sm:px-3 sm:text-sm ${
                 viewMode === 'feed'
                   ? 'bg-gradient-to-r from-[#ff2a85]/85 to-[#ff7b00]/85 text-white shadow-[0_0_14px_rgba(255,42,133,0.4)]'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
               <LayoutGrid className="h-3.5 w-3.5" />
-              <span>Vista Foro</span>
+              <span>Hallazgos</span>
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={viewMode === 'map'}
               onClick={() => onViewModeChange('map')}
-              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition-all sm:text-sm ${
+              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all sm:px-3 sm:text-sm ${
                 viewMode === 'map'
                   ? 'bg-[#00f0ff]/20 text-[#80f7ff] shadow-[0_0_14px_rgba(0,240,255,0.28)] ring-1 ring-[#00f0ff]/50'
                   : 'text-slate-300 hover:text-white'
               }`}
             >
               <MapIcon className="h-3.5 w-3.5" />
-              <span>Mapa Interactivo</span>
+              <span>Mapa</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={viewMode === 'community'}
+              onClick={() => onViewModeChange('community')}
+              className={`flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-all sm:px-3 sm:text-sm ${
+                viewMode === 'community'
+                  ? 'bg-[#ff2a85]/22 text-[#ff8bc0] shadow-[0_0_14px_rgba(255,42,133,0.3)] ring-1 ring-[#ff2a85]/50'
+                  : 'text-slate-300 hover:text-white'
+              }`}
+            >
+              <MessagesSquare className="h-3.5 w-3.5" />
+              <span>Comunidad</span>
             </button>
           </div>
 

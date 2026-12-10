@@ -16,6 +16,7 @@ import Navbar from './components/Navbar';
 import FilterBar from './components/FilterBar';
 import PostCard from './components/PostCard';
 import InteractiveMapView from './components/InteractiveMapView';
+import CommunityHub from './components/CommunityHub';
 import PostDetailModal from './components/PostDetailModal';
 import CreatePostModal from './components/CreatePostModal';
 import { postsRepository } from './services/postsRepository';
@@ -556,30 +557,39 @@ export default function App() {
           </div>
         </section>
 
-        {/* Search & Filters */}
-        <FilterBar
-          searchQuery={searchQuery}
-          onSearchChange={setSearchQuery}
-          selectedCategory={selectedCategory}
-          onCategoryChange={setSelectedCategory}
-          selectedRegion={selectedRegion}
-          onRegionChange={setSelectedRegion}
-          sortBy={sortBy}
-          onSortChange={setSortBy}
-          onlyUnfound={onlyUnfound}
-          onToggleOnlyUnfound={() => setOnlyUnfound((prev) => !prev)}
-          isAdmin={isAdmin}
-          onlyReported={onlyReported}
-          reportedCount={reportedCount}
-          onToggleOnlyReported={() => setOnlyReported((prev) => !prev)}
-          resultCount={filteredPosts.length}
-          totalCount={posts.length}
-          onResetFilters={handleResetFilters}
-        />
+        {/* Search & Filters (only for Hallazgos & Mapa views) */}
+        {viewMode !== 'community' && (
+          <FilterBar
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            selectedCategory={selectedCategory}
+            onCategoryChange={setSelectedCategory}
+            selectedRegion={selectedRegion}
+            onRegionChange={setSelectedRegion}
+            sortBy={sortBy}
+            onSortChange={setSortBy}
+            onlyUnfound={onlyUnfound}
+            onToggleOnlyUnfound={() => setOnlyUnfound((prev) => !prev)}
+            isAdmin={isAdmin}
+            onlyReported={onlyReported}
+            reportedCount={reportedCount}
+            onToggleOnlyReported={() => setOnlyReported((prev) => !prev)}
+            resultCount={filteredPosts.length}
+            totalCount={posts.length}
+            onResetFilters={handleResetFilters}
+          />
+        )}
 
-        {/* Main Content: Interactive Map OR Community Feed */}
-        <section className="mt-6">
-          {isLoadingPosts ? (
+        {/* Main Content: Community Hub OR Interactive Map OR Findings Feed */}
+        <section className={viewMode === 'community' ? 'mt-2' : 'mt-6'}>
+          {viewMode === 'community' ? (
+            <CommunityHub
+              authUser={authUser}
+              isAdmin={isAdmin}
+              onSignInWithGoogle={handleSignInWithGoogle}
+              onShowToast={showToast}
+            />
+          ) : isLoadingPosts ? (
             <PostGridSkeleton />
           ) : viewMode === 'map' ? (
             <InteractiveMapView
